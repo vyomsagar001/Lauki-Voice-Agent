@@ -49,11 +49,14 @@ server = AgentServer()
 @server.rtc_session()
 async def entrypoint(ctx: agents.JobContext):
     session = AgentSession(
-        stt=inference.STT(model="deepgram/nova-3", language="multi"),
-        tts=inference.TTS(
-            model="inworld/inworld-tts-2",
-            voice="Ashley",
-        ),
+        stt=inference.STT(
+    model=settings.stt_model,
+    language=settings.stt_language,
+),
+tts=inference.TTS(
+    model=settings.tts_model,
+    voice=settings.tts_voice,
+),
         turn_handling=TurnHandlingOptions(
             turn_detection=inference.TurnDetector(),
             endpointing={

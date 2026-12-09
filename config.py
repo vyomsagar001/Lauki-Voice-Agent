@@ -1,3 +1,4 @@
+
 import os
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -18,15 +19,6 @@ class Settings(BaseSettings):
     # OpenRouter Configuration
     openrouter_api_key: str
     openrouter_model: str = "deepseek/deepseek-chat"
-
-    # Document Ingestion
-    docs_dir: str = "docs"
-
-    # Embedding & Vector Store
-    embedding_model: str = "all-MiniLM-L6-v2"
-    qdrant_path: str = "./data/qdrant"
-    collection_name: str = "telecom_docs"
-    chunk_size: int = 500
 
     # Voice Configuration
     stt_model: str = "deepgram/nova-3"

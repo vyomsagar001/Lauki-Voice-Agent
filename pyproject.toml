@@ -20,13 +20,6 @@ dependencies = [
     "langchain",
     "langchain-openrouter",
 
-    # Vector DB & Embeddings (temporary: remove with RAG)
-    "qdrant-client",
-    "sentence-transformers",
-
-    # Document Processing (temporary: remove with RAG)
-    "docling",
-
     # Utilities
     "python-dotenv",
     "pydantic-settings",

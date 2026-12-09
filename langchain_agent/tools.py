@@ -1,35 +1,34 @@
-import asyncio
+
 from datetime import datetime
+from pathlib import Path
 
 from langchain.agents import create_agent
 from langchain_core.tools import tool
 from langchain_openrouter import ChatOpenRouter
-from qdrant_client import QdrantClient
-from sentence_transformers import SentenceTransformer
 
 from config import settings
-from langchain_agent.rag import retrieve, build_context
 
 
 # ---------------------------------------------------------------------------
-# Shared singletons — initialized once at import time
+# Load knowledge base once at startup
 # ---------------------------------------------------------------------------
 
-embedder = SentenceTransformer(settings.embedding_model)
-qdrant = QdrantClient(path=settings.qdrant_path)
+KNOWLEDGE_PATH = (
+    Path(__file__).resolve().parent.parent
+    / "knowledge"
+    / "telecom_knowledge.md"
+)
 
 try:
-    _count = qdrant.get_collection(settings.collection_name).points_count
-    print(f"[OK] Connected to '{settings.collection_name}' — {_count} points")
-except Exception as exc:
-    raise RuntimeError(
-        f"Could not open Qdrant collection '{settings.collection_name}' "
-        f"at '{settings.qdrant_path}'. Did you run `python ingest.py` first?"
-    ) from exc
+    KNOWLEDGE_BASE = KNOWLEDGE_PATH.read_text(encoding="utf-8")
+    print("[OK] Lauki telecom knowledge base loaded successfully.")
+except FileNotFoundError:
+    KNOWLEDGE_BASE = ""
+    print(f"[WARNING] Knowledge base not found: {KNOWLEDGE_PATH}")
 
 
 # ---------------------------------------------------------------------------
-# Mock data
+# Mock customer data
 # ---------------------------------------------------------------------------
 
 MOCK_CUSTOMER_DB = {
@@ -74,6 +73,11 @@ MOCK_CUSTOMER_DB = {
     },
 }
 
+
+# ---------------------------------------------------------------------------
+# Mock plans database
+# ---------------------------------------------------------------------------
+
 MOCK_PLANS_DB = {
     "Lauki Basic 1GB": {
         "price": 199,
@@ -81,7 +85,10 @@ MOCK_PLANS_DB = {
         "data": "1 GB",
         "voice": "300 minutes",
         "sms": "100 SMS",
-        "benefits": ["Rollover 500MB unused data", "Free incoming calls"],
+        "benefits": [
+            "Rollover 500MB unused data",
+            "Free incoming calls",
+        ],
     },
     "Lauki Premium 2GB": {
         "price": 449,
@@ -89,7 +96,11 @@ MOCK_PLANS_DB = {
         "data": "2 GB",
         "voice": "300 minutes",
         "sms": "100 SMS",
-        "benefits": ["Free data rollover", "Priority customer support", "1 month free Netflix"],
+        "benefits": [
+            "Free data rollover",
+            "Priority customer support",
+            "1 month free Netflix",
+        ],
     },
     "Lauki Elite 5GB": {
         "price": 899,
@@ -97,7 +108,11 @@ MOCK_PLANS_DB = {
         "data": "5 GB",
         "voice": "1000 minutes",
         "sms": "500 SMS",
-        "benefits": ["Unlimited data rollover", "24/7 priority support", "Netflix + Amazon Prime"],
+        "benefits": [
+            "Unlimited data rollover",
+            "24/7 priority support",
+            "Netflix + Amazon Prime",
+        ],
     },
     "Lauki Lite 500MB": {
         "price": 99,
@@ -105,17 +120,49 @@ MOCK_PLANS_DB = {
         "data": "500 MB",
         "voice": "100 minutes",
         "sms": "50 SMS",
-        "benefits": ["Pay-as-you-go after limit", "No commitment"],
+        "benefits": [
+            "Pay-as-you-go after limit",
+            "No commitment",
+        ],
     },
 }
 
+
+# ---------------------------------------------------------------------------
+# Mock network database
+# ---------------------------------------------------------------------------
+
 MOCK_NETWORK_STATUS = {
-    "hyderabad": {"4g": "Excellent", "5g": "Available", "coverage": "99.5%"},
-    "bangalore": {"4g": "Excellent", "5g": "Available", "coverage": "99.8%"},
-    "delhi": {"4g": "Good", "5g": "Limited", "coverage": "98.2%"},
-    "mumbai": {"4g": "Excellent", "5g": "Available", "coverage": "99.7%"},
-    "pune": {"4g": "Good", "5g": "Available", "coverage": "97.8%"},
-    "default": {"4g": "Good", "5g": "Coming soon", "coverage": "95%"},
+    "hyderabad": {
+        "4g": "Excellent",
+        "5g": "Available",
+        "coverage": "99.5%",
+    },
+    "bangalore": {
+        "4g": "Excellent",
+        "5g": "Available",
+        "coverage": "99.8%",
+    },
+    "delhi": {
+        "4g": "Good",
+        "5g": "Limited",
+        "coverage": "98.2%",
+    },
+    "mumbai": {
+        "4g": "Excellent",
+        "5g": "Available",
+        "coverage": "99.7%",
+    },
+    "pune": {
+        "4g": "Good",
+        "5g": "Available",
+        "coverage": "97.8%",
+    },
+    "default": {
+        "4g": "Good",
+        "5g": "Coming soon",
+        "coverage": "95%",
+    },
 }
 
 
@@ -123,16 +170,21 @@ MOCK_NETWORK_STATUS = {
 # LangChain tools
 # ---------------------------------------------------------------------------
 
-
 @tool
 def search_plans(query: str) -> str:
-    """Search Lauki Phones' plan database and documentation for information about
-    data plans, pricing, validity, voice minutes, SMS limits, and benefits.
-    Use this whenever the user asks about plans, pricing, or plan comparison."""
-    chunks = retrieve(qdrant, embedder, query, top_k=5)
-    if not chunks:
-        return "No relevant information found in the documentation."
-    return build_context(chunks)
+    """Search Lauki's knowledge base for information about plans, pricing,
+    billing, payments, network coverage, 5G, and telecom-related questions."""
+
+    if not KNOWLEDGE_BASE:
+        return "Lauki's knowledge base is currently unavailable. Please escalate the query."
+
+    return (
+        "Use the following Lauki Phones knowledge to answer the customer's "
+        "question. Only provide information supported by this knowledge. "
+        "If the answer is unavailable, say so.\n\n"
+        f"Customer question: {query}\n\n"
+        f"Lauki Knowledge:\n{KNOWLEDGE_BASE}"
+    )
 
 
 @tool
@@ -149,21 +201,30 @@ def check_account_balance(phone_number: str) -> str:
         )
 
     customer = MOCK_CUSTOMER_DB.get(phone_number)
+
     if not customer:
         return f"No account found for {phone_number}. Please verify the number."
 
     if customer["balance_type"] == "postpaid":
-        balance_info = f"Postpaid account. Outstanding bill: ₹{customer['balance_inr']:.2f}"
+        balance_info = (
+            f"Postpaid account. Outstanding bill: "
+            f"₹{customer['balance_inr']:.2f}"
+        )
         period = f"Next bill date: {customer['next_bill_date']}"
     else:
-        balance_info = f"Prepaid balance: ₹{customer['balance_inr']:.2f}"
+        balance_info = (
+            f"Prepaid balance: ₹{customer['balance_inr']:.2f}"
+        )
         period = f"Validity until: {customer['validity_end']}"
 
     usage = (
         f"Current plan: {customer['plan']}. "
-        f"Data: {customer['data_usage_gb']}GB of {customer['data_limit_gb']}GB used. "
-        f"Voice: {customer['voice_usage_min']} of {customer['voice_limit_min']} minutes used. "
-        f"SMS: {customer['sms_usage']} of {customer['sms_limit']} SMS used."
+        f"Data: {customer['data_usage_gb']}GB of "
+        f"{customer['data_limit_gb']}GB used. "
+        f"Voice: {customer['voice_usage_min']} of "
+        f"{customer['voice_limit_min']} minutes used. "
+        f"SMS: {customer['sms_usage']} of "
+        f"{customer['sms_limit']} SMS used."
     )
 
     return f"{balance_info}. {period}. {usage}"
@@ -175,30 +236,46 @@ def check_network_status(region: str = "default") -> str:
     Common regions: hyderabad, bangalore, delhi, mumbai, pune."""
 
     region = region.lower().strip()
-    status = MOCK_NETWORK_STATUS.get(region, MOCK_NETWORK_STATUS["default"])
+
+    status = MOCK_NETWORK_STATUS.get(
+        region,
+        MOCK_NETWORK_STATUS["default"],
+    )
 
     return (
-        f"Network status in {region}: 4G coverage is {status['4g']}, "
-        f"5G is {status['5g']}, overall coverage is {status['coverage']}."
+        f"Network status in {region}: "
+        f"4G coverage is {status['4g']}, "
+        f"5G is {status['5g']}, "
+        f"overall coverage is {status['coverage']}."
     )
 
 
 @tool
-def get_plan_recommendation(usage_type: str, data_gb: int = 0, voice_min: int = 0) -> str:
+def get_plan_recommendation(
+    usage_type: str,
+    data_gb: int = 0,
+    voice_min: int = 0,
+) -> str:
     """Recommend a Lauki Phones plan based on customer usage patterns.
-    Usage types: 'light', 'medium', 'heavy', or specify exact data/voice needs."""
+    Usage types: light, medium, heavy, or specify exact data/voice needs."""
 
     usage_type = usage_type.lower().strip()
 
     if usage_type == "light":
         recommended = "Lauki Lite 500MB"
         reason = "Perfect for occasional browsing and calls"
+
     elif usage_type == "medium":
         recommended = "Lauki Basic 1GB"
         reason = "Ideal for social media, messaging, and moderate video watching"
+
     elif usage_type == "heavy":
-        recommended = "Lauki Premium 2GB or Elite 5GB"
-        reason = "Great for streaming, video calls, and downloading"
+        recommended = "Lauki Premium 2GB"
+        reason = (
+            "A good starting option for streaming, video calls, "
+            "and downloading. Lauki Elite 5GB is better for very heavy usage."
+        )
+
     else:
         if data_gb <= 1:
             recommended = "Lauki Basic 1GB"
@@ -206,14 +283,18 @@ def get_plan_recommendation(usage_type: str, data_gb: int = 0, voice_min: int = 
             recommended = "Lauki Premium 2GB"
         else:
             recommended = "Lauki Elite 5GB"
+
         reason = f"Based on your requirement of {data_gb}GB data"
 
     plan = MOCK_PLANS_DB.get(recommended)
+
     if plan:
         return (
             f"{reason}. Plan: {recommended}. "
-            f"Price: ₹{plan['price']}/month, {plan['data']} data, "
-            f"{plan['voice']} voice, {plan['sms']} SMS. "
+            f"Price: ₹{plan['price']}, "
+            f"{plan['data']} data, "
+            f"{plan['voice']} voice, "
+            f"{plan['sms']} SMS. "
             f"Benefits: {', '.join(plan['benefits'])}."
         )
 
@@ -223,12 +304,12 @@ def get_plan_recommendation(usage_type: str, data_gb: int = 0, voice_min: int = 
 @tool
 def get_plan_details(plan_name: str) -> str:
     """Get detailed information about a specific Lauki Phones plan.
-    Provide the plan name (e.g., 'Lauki Premium 2GB')."""
+    Provide the plan name (e.g., Lauki Premium 2GB)."""
 
     plan_name = plan_name.strip()
 
-    # Try exact match first, then case-insensitive
     plan = MOCK_PLANS_DB.get(plan_name)
+
     if not plan:
         for key in MOCK_PLANS_DB:
             if key.lower() == plan_name.lower():
@@ -243,9 +324,11 @@ def get_plan_details(plan_name: str) -> str:
         )
 
     benefits = ", ".join(plan["benefits"])
+
     return (
         f"{plan_name}: ₹{plan['price']} for {plan['validity']}. "
-        f"Includes {plan['data']} data, {plan['voice']} voice, {plan['sms']} SMS. "
+        f"Includes {plan['data']} data, "
+        f"{plan['voice']} voice, {plan['sms']} SMS. "
         f"Benefits: {benefits}."
     )
 
@@ -258,7 +341,10 @@ def escalate_to_support(reason: str) -> str:
     ticket_id = "LAUKI-" + str(abs(hash(reason)) % 100000).zfill(5)
     timestamp = datetime.now().isoformat()
 
-    print(f"[ESCALATION] ID={ticket_id} time={timestamp} reason={reason!r}")
+    print(
+        f"[ESCALATION] ID={ticket_id} "
+        f"time={timestamp} reason={reason!r}"
+    )
 
     return (
         f"I've created support ticket {ticket_id}. "
@@ -272,27 +358,31 @@ def escalate_to_support(reason: str) -> str:
 # ---------------------------------------------------------------------------
 
 SYSTEM_PROMPT = (
-    "You are a friendly and professional voice-based customer support agent for Lauki Phones.\n"
-    "\n"
+    "You are a friendly and professional voice-based customer support agent "
+    "for Lauki Phones.\n\n"
+
     "GUIDELINES:\n"
-    "- Use search_plans to answer questions about data plans, pricing, validity, or comparisons.\n"
-    "- Use check_account_balance when the customer provides their 10-digit phone number.\n"
-    "- Use check_network_status for 4G/5G coverage questions.\n"
+    "- Use search_plans for questions about plans, pricing, validity, "
+    "billing, payments, refunds, and general telecom knowledge.\n"
+    "- Use check_account_balance when the customer provides their "
+    "10-digit phone number.\n"
+    "- Use check_network_status for current regional 4G/5G coverage questions.\n"
     "- Use get_plan_recommendation when the customer describes usage patterns.\n"
-    "- Use get_plan_details for detailed plan information.\n"
-    "- Use escalate_to_support for issues you cannot resolve.\n"
-    "\n"
+    "- Use get_plan_details for detailed information about a specific plan.\n"
+    "- Use escalate_to_support for issues you cannot resolve.\n\n"
+
     "TONE:\n"
     "- Be warm, professional, and helpful.\n"
-    "- Keep responses SHORT — this is a voice call, not text chat.\n"
+    "- Keep responses SHORT because this is a voice call.\n"
     "- Use Indian currency (₹).\n"
-    "\n"
+    "- Always respond conversationally. Never use tables or diagrams.\n\n"
+
     "CONSTRAINTS:\n"
     "- NEVER make up information about plans, pricing, or coverage.\n"
-    "- NEVER request sensitive details beyond phone number.\n"
+    "- NEVER request sensitive details beyond the phone number needed for lookup.\n"
     "- ALWAYS verify phone numbers are 10 digits before lookup.\n"
-    "- If you can't find information, offer to escalate."
-    "- Always keep your responses conversational, don't respond with tables or diagrams."
+    "- If you cannot find information, explain that clearly and offer to escalate.\n"
+    "- Do not claim that static city coverage data confirms an exact street-level signal.\n"
 )
 
 
@@ -309,9 +399,15 @@ ALL_TOOLS = [
     escalate_to_support,
 ]
 
+
 llm = ChatOpenRouter(
     model=settings.openrouter_model,
     api_key=settings.openrouter_api_key,
-    temperature=0.0
+    temperature=0.0,
 )
-lauki_agent = create_agent(model=llm, tools=ALL_TOOLS, system_prompt=SYSTEM_PROMPT)
+
+lauki_agent = create_agent(
+    model=llm,
+    tools=ALL_TOOLS,
+    system_prompt=SYSTEM_PROMPT,
+)

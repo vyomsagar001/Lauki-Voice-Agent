@@ -57,8 +57,6 @@ htmlcov/
 /tmp/
 /temp/
 /tmp_docs/
-.qdrant/
-*.qdrant
 *.db
 
 # Document Ingestion
