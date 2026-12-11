@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     livekit_api_key: str
     livekit_api_secret: str
 
-    # OpenRouter Configuration
+    # LLM CONFIGURATION
     openrouter_api_key: str
     openrouter_model: str = "deepseek/deepseek-chat"
 

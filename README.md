@@ -10,6 +10,47 @@ The agent uses a separate telecom knowledge file for static information and tool
 
 ---
 
+## Workflow
+
+From the moment the user speaks until the agent plays back its voice response:
+
+```mermaid
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Inter, Arial','fontSize':'14px','primaryColor':'#ffffff','primaryBorderColor':'#cbd5e1','primaryTextColor':'#1e293b','lineColor':'#94a3b8'}}}%%
+flowchart TD
+    A([🎤 User speaks]):::io
+    B[Audio Capture<br/><small>LiveKit</small>]
+    C[Speech-to-Text<br/><small>Deepgram Nova-3</small>]
+    D[Turn Detection<br/><small>LiveKit Inbuilt</small>]
+    E[LLM Processing<br/><small>DeepSeek Chat via OpenRouter</small>]
+    F{Tool needed?}:::decision
+    G[LangChain Tools<br/><small>Plan search · Balance · Network · Escalation</small>]
+    H[Direct Response]
+    I[Response Generation<br/><small>LLM · streamed</small>]
+    J[Text-to-Speech<br/><small>Inworld TTS-2 · Ashley</small>]
+    K([🔊 Voice response played]):::io
+
+    A --> B --> C --> D --> E --> F
+    F -- Yes --> G
+    F -- No --> H
+    G -. result .-> E
+    G --> I
+    H --> I
+    I --> J --> K
+
+    classDef io fill:#f1f5f9,stroke:#64748b,stroke-width:1.5px,color:#0f172a
+    classDef decision fill:#fff7ed,stroke:#fb923c,stroke-width:1.5px,color:#7c2d12
+    style B stroke:#cbd5e1
+    style C stroke:#cbd5e1
+    style D stroke:#cbd5e1
+    style E stroke:#cbd5e1
+    style G stroke:#cbd5e1
+    style H stroke:#cbd5e1
+    style I stroke:#cbd5e1
+    style J stroke:#cbd5e1
+```
+
+---
+
 ## Getting Started
 
 ### Prerequisites
