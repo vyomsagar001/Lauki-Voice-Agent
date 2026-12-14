@@ -109,4 +109,87 @@ The agent loads this file directly instead of using a vector database or PDF-bas
 
 ---
 
+## Data Architecture
+
+**LiveKit ▪ Deepgram ▪ LangChain ▪ DeepSeek ▪ Inworld TTS**
+
+```mermaid
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Inter, Arial, sans-serif','fontSize':'16px','lineColor':'#64748b'},'flowchart':{'curve':'basis','nodeSpacing':45,'rankSpacing':55,'padding':20}}}%%
+flowchart TD
+
+    %% ───────── INGESTION & SPEECH PROCESSING ─────────
+    subgraph S1["🔵  INGESTION & SPEECH PROCESSING"]
+        direction TB
+        A["📞 <b>Caller Speaks</b><br/>Audio Input into LiveKit Session"]
+        B["🎙️ <b>Speech to Text (STT)</b><br/>Deepgram Nova-3 · Multilingual Transcription"]
+        C["⏱️ <b>Turn Detection</b><br/>Caller Finished Detection · Endpointing"]
+        A --> B --> C
+    end
+
+    %% ───────── LLM ORCHESTRATION & REASONING ─────────
+    subgraph S2["🟣  LLM ORCHESTRATION & REASONING"]
+        direction TB
+        D["🧠 <b>LLM Agent (Orchestrator)</b><br/>LangChain Graph · DeepSeek LLM"]
+
+        subgraph S3["🟢  TOOL LOOP (LangGraph)"]
+            direction LR
+            E{"<b>Tool needed?</b><br/>LLM Decides"}
+            F["<b>Tool Call</b><br/>name + args"]
+            G["<b>Execution</b><br/>Python lookup"]
+            H["<b>Result to LLM</b><br/>ToolMessage"]
+            T["<b>Available Tools</b><br/><br/>• Search Plans (search_plans) — Plans & billing<br/>• Check Account Balance (check_account_balance) — Phone account lookup<br/>• Check Network Status (check_network_status) — City coverage<br/>• Get Plan Recommendation (get_plan_recommendation) — Usage pattern matching<br/>• Get Plan Details (get_plan_details) — Specific plan data<br/>• Escalate to Support (escalate_to_support) — Live agent transfer"]
+
+            E -- Yes --> F --> G --> H
+            H -. loop back .-> E
+            G --> T
+        end
+
+        D --> E
+    end
+
+    %% ───────── RESPONSE & SPEECH OUTPUT ─────────
+    I["💬 <b>Final Reply</b><br/>Speech-Filtered Text Stream"]
+    J["🔤 <b>Text to Speech (TTS)</b><br/>Inworld TTS · Voice Synthesis"]
+    K["🎧 <b>Caller Hears Reply</b><br/>Audio Streamed to LiveKit Room"]
+
+    C --> D
+    E -- No --> I
+    I --> J --> K
+    K -. Next Turn Cycle .-> A
+
+    %% ───────── LEGEND ─────────
+    subgraph LG["Legend"]
+        direction LR
+        L1["🟦 Voice Pipeline"]
+        L2["🟪 LLM & Logic"]
+        L3["🟩 Tools & Execution"]
+        L1 ~~~ L2 ~~~ L3
+    end
+    K ~~~ LG
+
+    %% ───────── STYLES ─────────
+    classDef voice fill:#eff6ff,stroke:#3b82f6,stroke-width:2px,color:#1e3a8a,rx:12,ry:12
+    classDef llm fill:#f5f3ff,stroke:#8b5cf6,stroke-width:2px,color:#4c1d95,rx:12,ry:12
+    classDef tool fill:#ecfdf5,stroke:#10b981,stroke-width:2px,color:#064e3b,rx:12,ry:12
+    classDef decision fill:#ffffff,stroke:#8b5cf6,stroke-width:2.5px,color:#4c1d95
+    classDef legendV fill:#eff6ff,stroke:#3b82f6,color:#1e3a8a
+    classDef legendL fill:#f5f3ff,stroke:#8b5cf6,color:#4c1d95
+    classDef legendT fill:#ecfdf5,stroke:#10b981,color:#064e3b
+
+    class A,B,C,J,K voice
+    class D,H,I llm
+    class F,G,T tool
+    class E decision
+    class L1 legendV
+    class L2 legendL
+    class L3 legendT
+
+    style S1 fill:#f8fbff,stroke:#bfdbfe,stroke-width:2px,color:#1d4ed8
+    style S2 fill:#fbfaff,stroke:#ddd6fe,stroke-width:2px,color:#6d28d9
+    style S3 fill:#f0fdf4,stroke:#10b981,stroke-width:2.5px,color:#047857
+    style LG fill:#ffffff,stroke:#e2e8f0,stroke-width:1px,color:#475569
+```
+
+---
+
 Copyright © Codebasics Inc. All rights reserved.
