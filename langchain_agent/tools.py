@@ -1,5 +1,6 @@
 
 import logging
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -31,9 +32,9 @@ try:
     KNOWLEDGE_BASE = KNOWLEDGE_PATH.read_text(encoding="utf-8")
     logger.info("Lauki telecom knowledge base loaded successfully.")
 
-except FileNotFoundError:
+except OSError:
     KNOWLEDGE_BASE = ""
-    logger.warning("Knowledge base not found: %s", KNOWLEDGE_PATH)
+    logger.exception("Could not load the telecom knowledge base.")
 
 
 # ---------------------------------------------------------------------------
@@ -176,139 +177,222 @@ MOCK_NETWORK_STATUS = {
 
 
 # ---------------------------------------------------------------------------
-# LangChain tools
+# LangChain Tools
 # ---------------------------------------------------------------------------
 
 @tool
 def search_plans(query: str) -> str:
-    """Search Lauki's knowledge base for information about plans, pricing,
-    billing, payments, network coverage, 5G, and telecom-related questions."""
+    """Search Lauki's knowledge base for plans, pricing, billing,
+    payments, network coverage, 5G, and telecom-related questions."""
 
-    logger.info("Searching telecom knowledge base.")
+    try:
+        if not isinstance(query, str) or not query.strip():
+            return "Please provide a question so I can search Lauki's knowledge base."
 
-    if not KNOWLEDGE_BASE:
-        logger.warning("Knowledge base unavailable during plan search.")
-        return "Lauki's knowledge base is currently unavailable. Please escalate the query."
+        logger.info("Searching telecom knowledge base.")
 
-    return (
-        "Use the following Lauki Phones knowledge to answer the customer's "
-        "question. Only provide information supported by this knowledge. "
-        "If the answer is unavailable, say so.\n\n"
-        f"Customer question: {query}\n\n"
-        f"Lauki Knowledge:\n{KNOWLEDGE_BASE}"
-    )
+        if not KNOWLEDGE_BASE:
+            logger.warning("Knowledge base unavailable during plan search.")
+            return (
+                "Lauki's knowledge base is currently unavailable. "
+                "Please escalate the query."
+            )
+
+        return (
+            "Use the following Lauki Phones knowledge to answer the customer's "
+            "question. Only provide information supported by this knowledge. "
+            "If the answer is unavailable, say so.\n\n"
+            f"Customer question: {query}\n\n"
+            f"Lauki Knowledge:\n{KNOWLEDGE_BASE}"
+        )
+
+    except Exception:
+        logger.exception("Unexpected error while searching the knowledge base.")
+        return (
+            "I'm unable to search the knowledge base right now. "
+            "Please try again or contact support."
+        )
 
 
 @tool
 def check_account_balance(phone_number: str) -> str:
-    """Check the account balance, remaining data, voice minutes, and SMS for a customer.
-    Requires a 10-digit phone number (e.g., 9876543210)."""
+    """Check account balance, remaining data, voice minutes, and SMS.
+    Requires a 10-digit phone number."""
 
-    phone_number = phone_number.strip()
+    try:
+        if not isinstance(phone_number, str):
+            return "Please provide your 10-digit mobile number."
 
-    if not phone_number.isdigit() or len(phone_number) != 10:
-        logger.warning("Account lookup rejected due to invalid phone number format.")
+        phone_number = phone_number.strip()
+
+        if not phone_number.isdigit() or len(phone_number) != 10:
+            logger.warning(
+                "Account lookup rejected due to invalid phone number format."
+            )
+            return (
+                "Invalid phone number. Please provide a valid "
+                "10-digit Indian mobile number."
+            )
+
+        customer = MOCK_CUSTOMER_DB.get(phone_number)
+
+        if not customer:
+            logger.warning("Account lookup failed: customer record not found.")
+            return "No account was found for that number. Please verify it."
+
+        logger.info("Customer account lookup completed successfully.")
+
+        if customer["balance_type"] == "postpaid":
+            balance_info = (
+                f"Postpaid account. Outstanding bill: "
+                f"₹{customer['balance_inr']:.2f}"
+            )
+            period = f"Next bill date: {customer['next_bill_date']}"
+        else:
+            balance_info = (
+                f"Prepaid balance: ₹{customer['balance_inr']:.2f}"
+            )
+            period = f"Validity until: {customer['validity_end']}"
+
+        usage = (
+            f"Current plan: {customer['plan']}. "
+            f"Data: {customer['data_usage_gb']}GB of "
+            f"{customer['data_limit_gb']}GB used. "
+            f"Voice: {customer['voice_usage_min']} of "
+            f"{customer['voice_limit_min']} minutes used. "
+            f"SMS: {customer['sms_usage']} of "
+            f"{customer['sms_limit']} SMS used."
+        )
+
+        return f"{balance_info}. {period}. {usage}"
+
+    except Exception:
+        logger.exception("Unexpected error during account lookup.")
         return (
-            "Invalid phone number. Please provide a valid 10-digit Indian mobile number "
-            "(e.g., 9876543210)."
+            "I'm unable to retrieve the account details right now. "
+            "Please try again or contact support."
         )
-
-    customer = MOCK_CUSTOMER_DB.get(phone_number)
-
-    if not customer:
-        logger.warning("Account lookup failed: customer record not found.")
-        return f"No account found for {phone_number}. Please verify the number."
-
-    logger.info("Customer account lookup completed successfully.")
-
-    if customer["balance_type"] == "postpaid":
-        balance_info = (
-            f"Postpaid account. Outstanding bill: "
-            f"₹{customer['balance_inr']:.2f}"
-        )
-        period = f"Next bill date: {customer['next_bill_date']}"
-    else:
-        balance_info = (
-            f"Prepaid balance: ₹{customer['balance_inr']:.2f}"
-        )
-        period = f"Validity until: {customer['validity_end']}"
-
-    usage = (
-        f"Current plan: {customer['plan']}. "
-        f"Data: {customer['data_usage_gb']}GB of "
-        f"{customer['data_limit_gb']}GB used. "
-        f"Voice: {customer['voice_usage_min']} of "
-        f"{customer['voice_limit_min']} minutes used. "
-        f"SMS: {customer['sms_usage']} of "
-        f"{customer['sms_limit']} SMS used."
-    )
-
-    return f"{balance_info}. {period}. {usage}"
 
 
 @tool
 def check_network_status(region: str = "default") -> str:
-    """Check 4G, 5G availability and network coverage in a specific region.
-    Common regions: hyderabad, bangalore, delhi, mumbai, pune."""
+    """Check 4G, 5G availability and network coverage in a region."""
 
-    region = region.lower().strip()
+    try:
+        if not isinstance(region, str) or not region.strip():
+            region = "default"
 
-    logger.info("Checking network status for region: %s", region)
+        region = region.lower().strip()
 
-    status = MOCK_NETWORK_STATUS.get(
-        region,
-        MOCK_NETWORK_STATUS["default"],
-    )
+        logger.info("Checking network status for region: %s", region)
 
-    return (
-        f"Network status in {region}: "
-        f"4G coverage is {status['4g']}, "
-        f"5G is {status['5g']}, "
-        f"overall coverage is {status['coverage']}."
-    )
+        status = MOCK_NETWORK_STATUS.get(region)
+
+        if not status:
+            logger.warning(
+                "Network data unavailable for region: %s", region
+            )
+            return (
+                f"I don't have specific network information for "
+                f"{region.title()}. I can check general network "
+                "information instead."
+            )
+
+        return (
+            f"Network status in {region.title()}: "
+            f"4G coverage is {status['4g']}, "
+            f"5G is {status['5g']}, "
+            f"overall coverage is {status['coverage']}."
+        )
+
+    except Exception:
+        logger.exception("Unexpected error while checking network status.")
+        return (
+            "I'm unable to check network status right now. "
+            "Please try again later."
+        )
 
 
 @tool
 def get_plan_recommendation(
     usage_type: str,
-    data_gb: int = 0,
+    data_gb: float = 0,
     voice_min: int = 0,
 ) -> str:
-    """Recommend a Lauki Phones plan based on customer usage patterns.
-    Usage types: light, medium, heavy, or specify exact data/voice needs."""
+    """Recommend a Lauki plan based on usage type, data needs, and voice minutes."""
 
-    usage_type = usage_type.lower().strip()
+    try:
+        if not isinstance(usage_type, str) or not usage_type.strip():
+            return (
+                "Please tell me whether your usage is light, medium, or heavy."
+            )
 
-    logger.info("Generating plan recommendation for usage type: %s", usage_type)
+        if (
+            isinstance(data_gb, bool)
+            or not isinstance(data_gb, (int, float))
+            or isinstance(voice_min, bool)
+            or not isinstance(voice_min, int)
+            or data_gb < 0
+            or voice_min < 0
+        ):
+            return (
+                "Please provide valid, non-negative data and "
+                "voice usage requirements."
+            )
 
-    if usage_type == "light":
-        recommended = "Lauki Lite 500MB"
-        reason = "Perfect for occasional browsing and calls"
+        usage_type = usage_type.lower().strip()
 
-    elif usage_type == "medium":
-        recommended = "Lauki Basic 1GB"
-        reason = "Ideal for social media, messaging, and moderate video watching"
-
-    elif usage_type == "heavy":
-        recommended = "Lauki Premium 2GB"
-        reason = (
-            "A good starting option for streaming, video calls, "
-            "and downloading. Lauki Elite 5GB is better for very heavy usage."
+        logger.info(
+            "Generating plan recommendation for usage type: %s",
+            usage_type,
         )
 
-    else:
-        if data_gb <= 1:
+        if usage_type == "light":
+            recommended = "Lauki Lite 500MB"
+            reason = "Perfect for occasional browsing and calls"
+
+        elif usage_type == "medium":
             recommended = "Lauki Basic 1GB"
-        elif data_gb <= 2:
+            reason = (
+                "Ideal for social media, messaging, "
+                "and moderate video watching"
+            )
+
+        elif usage_type == "heavy":
             recommended = "Lauki Premium 2GB"
+            reason = (
+                "A good starting option for streaming, video calls, "
+                "and downloading. Lauki Elite 5GB is better "
+                "for very heavy usage."
+            )
+
         else:
-            recommended = "Lauki Elite 5GB"
+            if data_gb <= 0.5 and voice_min <= 100:
+                recommended = "Lauki Lite 500MB"
+            elif data_gb <= 1 and voice_min <= 300:
+                recommended = "Lauki Basic 1GB"
+            elif data_gb <= 2 and voice_min <= 300:
+                recommended = "Lauki Premium 2GB"
+            else:
+                recommended = "Lauki Elite 5GB"
 
-        reason = f"Based on your requirement of {data_gb}GB data"
+            reason = (
+                f"Based on your requirement of {data_gb}GB data "
+                f"and {voice_min} voice minutes"
+            )
 
-    plan = MOCK_PLANS_DB.get(recommended)
+        plan = MOCK_PLANS_DB.get(recommended)
 
-    if plan:
+        if not plan:
+            logger.error(
+                "Recommended plan missing from database: %s",
+                recommended,
+            )
+            return (
+                "I couldn't retrieve the recommended plan details. "
+                "Please contact support."
+            )
+
         return (
             f"{reason}. Plan: {recommended}. "
             f"Price: ₹{plan['price']}, "
@@ -318,68 +402,98 @@ def get_plan_recommendation(
             f"Benefits: {', '.join(plan['benefits'])}."
         )
 
-    return f"Recommended plan: {recommended}. Please ask for more details."
+    except Exception:
+        logger.exception(
+            "Unexpected error while generating plan recommendation."
+        )
+        return (
+            "I'm unable to generate a plan recommendation right now. "
+            "Please try again."
+        )
 
 
 @tool
 def get_plan_details(plan_name: str) -> str:
-    """Get detailed information about a specific Lauki Phones plan.
-    Provide the plan name (e.g., Lauki Premium 2GB)."""
+    """Get detailed information about a specific Lauki Phones plan."""
 
-    plan_name = plan_name.strip()
+    try:
+        if not isinstance(plan_name, str) or not plan_name.strip():
+            return "Please provide the name of the plan you want to know about."
 
-    logger.info("Fetching plan details.")
+        plan_name = plan_name.strip()
 
-    plan = MOCK_PLANS_DB.get(plan_name)
+        logger.info("Fetching plan details.")
 
-    if not plan:
-        for key in MOCK_PLANS_DB:
-            if key.lower() == plan_name.lower():
-                plan = MOCK_PLANS_DB[key]
-                plan_name = key
-                break
+        plan = MOCK_PLANS_DB.get(plan_name)
 
-    if not plan:
-        logger.warning("Requested plan was not found.")
+        if not plan:
+            for key in MOCK_PLANS_DB:
+                if key.lower() == plan_name.lower():
+                    plan = MOCK_PLANS_DB[key]
+                    plan_name = key
+                    break
+
+        if not plan:
+            logger.warning("Requested plan was not found.")
+            return (
+                f"Plan '{plan_name}' not found. Available plans: "
+                f"{', '.join(MOCK_PLANS_DB.keys())}."
+            )
+
+        benefits = ", ".join(plan["benefits"])
+
         return (
-            f"Plan '{plan_name}' not found. Available plans: "
-            f"{', '.join(MOCK_PLANS_DB.keys())}."
+            f"{plan_name}: ₹{plan['price']} for {plan['validity']}. "
+            f"Includes {plan['data']} data, "
+            f"{plan['voice']} voice, {plan['sms']} SMS. "
+            f"Benefits: {benefits}."
         )
 
-    benefits = ", ".join(plan["benefits"])
-
-    return (
-        f"{plan_name}: ₹{plan['price']} for {plan['validity']}. "
-        f"Includes {plan['data']} data, "
-        f"{plan['voice']} voice, {plan['sms']} SMS. "
-        f"Benefits: {benefits}."
-    )
+    except Exception:
+        logger.exception("Unexpected error while retrieving plan details.")
+        return (
+            "I'm unable to retrieve plan details right now. "
+            "Please try again."
+        )
 
 
 @tool
 def escalate_to_support(reason: str) -> str:
-    """Escalate to a human support representative for issues the agent cannot resolve —
-    account disputes, technical issues, complaints, or special requests."""
+    """Escalate unresolved customer issues to a human support representative."""
 
-    ticket_id = "LAUKI-" + str(abs(hash(reason)) % 100000).zfill(5)
-    timestamp = datetime.now().isoformat()
+    try:
+        if not isinstance(reason, str) or not reason.strip():
+            return (
+                "Please briefly explain the issue so I can create a support ticket."
+            )
 
-    logger.info(
-        "Support escalation created | ID=%s | time=%s | reason=%s",
-        ticket_id,
-        timestamp,
-        reason,
-    )
+        reason = reason.strip()
 
-    return (
-        f"I've created support ticket {ticket_id}. "
-        f"A representative will contact you within 2 hours. "
-        f"Your reference is {ticket_id}."
-    )
+        ticket_id = f"LAUKI-{uuid.uuid4().hex[:8].upper()}"
+        timestamp = datetime.now().isoformat()
+
+        logger.info(
+            "Support escalation created | ID=%s | time=%s",
+            ticket_id,
+            timestamp,
+        )
+
+        return (
+            f"I've created support ticket {ticket_id}. "
+            "A representative will contact you within 2 hours. "
+            f"Your reference is {ticket_id}."
+        )
+
+    except Exception:
+        logger.exception("Unexpected error while creating support escalation.")
+        return (
+            "I'm unable to create a support ticket right now. "
+            "Please try again or contact support directly."
+        )
 
 
 # ---------------------------------------------------------------------------
-# System prompt
+# System Prompt
 # ---------------------------------------------------------------------------
 
 SYSTEM_PROMPT = (
@@ -391,7 +505,7 @@ SYSTEM_PROMPT = (
     "billing, payments, refunds, and general telecom knowledge.\n"
     "- Use check_account_balance when the customer provides their "
     "10-digit phone number.\n"
-    "- Use check_network_status for current regional 4G/5G coverage questions.\n"
+    "- Use check_network_status for regional 4G/5G coverage questions.\n"
     "- Use get_plan_recommendation when the customer describes usage patterns.\n"
     "- Use get_plan_details for detailed information about a specific plan.\n"
     "- Use escalate_to_support for issues you cannot resolve.\n\n"
@@ -412,7 +526,7 @@ SYSTEM_PROMPT = (
 
 
 # ---------------------------------------------------------------------------
-# Build the LangChain agent graph
+# Build the LangChain Agent Graph
 # ---------------------------------------------------------------------------
 
 ALL_TOOLS = [
