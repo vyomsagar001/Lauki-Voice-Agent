@@ -7,6 +7,7 @@ from pathlib import Path
 from langchain.agents import create_agent
 from langchain_core.tools import tool
 from langchain_openrouter import ChatOpenRouter
+from langgraph.checkpoint.memory import InMemorySaver
 
 from config import settings
 
@@ -187,7 +188,10 @@ def search_plans(query: str) -> str:
 
     try:
         if not isinstance(query, str) or not query.strip():
-            return "Please provide a question so I can search Lauki's knowledge base."
+            return (
+                "Please provide a question so I can search "
+                "Lauki's knowledge base."
+            )
 
         logger.info("Searching telecom knowledge base.")
 
@@ -459,7 +463,7 @@ def get_plan_details(plan_name: str) -> str:
 
 @tool
 def escalate_to_support(reason: str) -> str:
-    """Escalate unresolved customer issues to a human support representative."""
+    """Generate a mock support ticket for an unresolved customer issue."""
 
     try:
         if not isinstance(reason, str) or not reason.strip():
@@ -473,14 +477,14 @@ def escalate_to_support(reason: str) -> str:
         timestamp = datetime.now().isoformat()
 
         logger.info(
-            "Support escalation created | ID=%s | time=%s",
+            "Mock support escalation generated | ID=%s | time=%s",
             ticket_id,
             timestamp,
         )
 
         return (
-            f"I've created support ticket {ticket_id}. "
-            "A representative will contact you within 2 hours. "
+            f"I've generated mock support ticket {ticket_id}. "
+            "This is a demo ticket and has not been sent to a real support team. "
             f"Your reference is {ticket_id}."
         )
 
@@ -510,6 +514,14 @@ SYSTEM_PROMPT = (
     "- Use get_plan_details for detailed information about a specific plan.\n"
     "- Use escalate_to_support for issues you cannot resolve.\n\n"
 
+    "CONVERSATION MEMORY:\n"
+    "- Remember details the customer has already shared during this call.\n"
+    "- Understand follow-up questions using the previous conversation.\n"
+    "- If the customer says 'it', 'that plan', or 'its price', "
+    "use the relevant context from earlier in the call.\n"
+    "- Do not ask the customer to repeat information already provided "
+    "during the current call.\n\n"
+
     "TONE:\n"
     "- Be warm, professional, and helpful.\n"
     "- Keep responses SHORT because this is a voice call.\n"
@@ -526,7 +538,7 @@ SYSTEM_PROMPT = (
 
 
 # ---------------------------------------------------------------------------
-# Build the LangChain Agent Graph
+# Build the LangChain Agent Graph with Session Memory
 # ---------------------------------------------------------------------------
 
 ALL_TOOLS = [
@@ -545,10 +557,15 @@ llm = ChatOpenRouter(
     temperature=0.0,
 )
 
+# In-memory checkpointer stores conversation history by thread_id.
+# Each voice session receives its own unique thread_id in main.py.
+memory = InMemorySaver()
+
 lauki_agent = create_agent(
     model=llm,
     tools=ALL_TOOLS,
     system_prompt=SYSTEM_PROMPT,
+    checkpointer=memory,
 )
 
-logger.info("Lauki LangChain agent initialized successfully.")
+logger.info("Lauki LangChain agent initialized with conversation memory.")

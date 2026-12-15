@@ -1,5 +1,6 @@
 
 import logging
+import uuid
 
 from dotenv import load_dotenv
 
@@ -20,7 +21,11 @@ from langchain_agent import lauki_agent
 
 load_dotenv()
 
-# Configure application logging
+
+# ---------------------------------------------------------------------------
+# Logging Configuration
+# ---------------------------------------------------------------------------
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
@@ -30,13 +35,21 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
+# ---------------------------------------------------------------------------
+# Filter Tool Messages
+# ---------------------------------------------------------------------------
+
 def _is_tool_token(item: object) -> bool:
-    """True for the (ToolMessage, metadata) pairs astream emits from the tools node."""
-    return isinstance(item, tuple) and len(item) == 2 and isinstance(item[0], ToolMessage)
+    """Identify ToolMessage metadata pairs emitted by the tools node."""
+    return (
+        isinstance(item, tuple)
+        and len(item) == 2
+        and isinstance(item[0], ToolMessage)
+    )
 
 
 class SpeechOnlyGraph:
-    """Wraps the graph so tool return values never reach TTS."""
+    """Wrap the graph so tool return values never reach TTS."""
 
     def __init__(self, graph: object) -> None:
         self._graph = graph
@@ -52,15 +65,32 @@ class SpeechOnlyGraph:
         return _filtered()
 
 
-class LaukiAgent(Agent):
-    """Lauki Phones voice agent backed by a LangChain agent graph."""
+# ---------------------------------------------------------------------------
+# Lauki Voice Agent
+# ---------------------------------------------------------------------------
 
-    def __init__(self) -> None:
+class LaukiAgent(Agent):
+    """Lauki Phones voice agent with session-based conversation memory."""
+
+    def __init__(self, thread_id: str) -> None:
         super().__init__(
-            instructions="You are the Lauki Phones customer support voice assistant.",
-            llm=lk_langchain.LLMAdapter(graph=SpeechOnlyGraph(lauki_agent)),
+            instructions=(
+                "You are the Lauki Phones customer support voice assistant."
+            ),
+            llm=lk_langchain.LLMAdapter(
+                graph=SpeechOnlyGraph(lauki_agent),
+                config={
+                    "configurable": {
+                        "thread_id": thread_id
+                    }
+                },
+            ),
         )
 
+
+# ---------------------------------------------------------------------------
+# LiveKit Server
+# ---------------------------------------------------------------------------
 
 server = AgentServer()
 
@@ -68,6 +98,12 @@ server = AgentServer()
 @server.rtc_session()
 async def entrypoint(ctx: agents.JobContext):
     logger.info("Starting Lauki voice agent session.")
+
+    # Generate a unique ID for this voice session.
+    # LangGraph uses this ID to keep each customer's conversation separate.
+    thread_id = f"lauki-{uuid.uuid4().hex}"
+
+    logger.info("Created conversation thread: %s", thread_id)
 
     session = AgentSession(
         stt=inference.STT(
@@ -89,22 +125,34 @@ async def entrypoint(ctx: agents.JobContext):
     )
 
     try:
-        await session.start(agent=LaukiAgent(), room=ctx.room)
+        await session.start(
+            agent=LaukiAgent(thread_id=thread_id),
+            room=ctx.room,
+        )
+
         logger.info("Lauki voice agent connected successfully.")
 
         logger.info("Generating initial greeting.")
+
         await session.generate_reply(
             user_input=(
                 "Greet the user as Lauki Phone's customer assistant "
                 "and ask how you can help."
             )
         )
+
         logger.info("Initial greeting generated successfully.")
 
     except Exception:
-        logger.exception("An error occurred during the voice agent session.")
+        logger.exception(
+            "An error occurred during the voice agent session."
+        )
         raise
 
+
+# ---------------------------------------------------------------------------
+# Run Server
+# ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
     logger.info("Launching Lauki voice agent server.")
