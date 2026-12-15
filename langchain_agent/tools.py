@@ -1,4 +1,5 @@
 
+import logging
 from datetime import datetime
 from pathlib import Path
 
@@ -7,6 +8,13 @@ from langchain_core.tools import tool
 from langchain_openrouter import ChatOpenRouter
 
 from config import settings
+
+
+# ---------------------------------------------------------------------------
+# Logging Configuration
+# ---------------------------------------------------------------------------
+
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -21,10 +29,11 @@ KNOWLEDGE_PATH = (
 
 try:
     KNOWLEDGE_BASE = KNOWLEDGE_PATH.read_text(encoding="utf-8")
-    print("[OK] Lauki telecom knowledge base loaded successfully.")
+    logger.info("Lauki telecom knowledge base loaded successfully.")
+
 except FileNotFoundError:
     KNOWLEDGE_BASE = ""
-    print(f"[WARNING] Knowledge base not found: {KNOWLEDGE_PATH}")
+    logger.warning("Knowledge base not found: %s", KNOWLEDGE_PATH)
 
 
 # ---------------------------------------------------------------------------
@@ -175,7 +184,10 @@ def search_plans(query: str) -> str:
     """Search Lauki's knowledge base for information about plans, pricing,
     billing, payments, network coverage, 5G, and telecom-related questions."""
 
+    logger.info("Searching telecom knowledge base.")
+
     if not KNOWLEDGE_BASE:
+        logger.warning("Knowledge base unavailable during plan search.")
         return "Lauki's knowledge base is currently unavailable. Please escalate the query."
 
     return (
@@ -195,6 +207,7 @@ def check_account_balance(phone_number: str) -> str:
     phone_number = phone_number.strip()
 
     if not phone_number.isdigit() or len(phone_number) != 10:
+        logger.warning("Account lookup rejected due to invalid phone number format.")
         return (
             "Invalid phone number. Please provide a valid 10-digit Indian mobile number "
             "(e.g., 9876543210)."
@@ -203,7 +216,10 @@ def check_account_balance(phone_number: str) -> str:
     customer = MOCK_CUSTOMER_DB.get(phone_number)
 
     if not customer:
+        logger.warning("Account lookup failed: customer record not found.")
         return f"No account found for {phone_number}. Please verify the number."
+
+    logger.info("Customer account lookup completed successfully.")
 
     if customer["balance_type"] == "postpaid":
         balance_info = (
@@ -237,6 +253,8 @@ def check_network_status(region: str = "default") -> str:
 
     region = region.lower().strip()
 
+    logger.info("Checking network status for region: %s", region)
+
     status = MOCK_NETWORK_STATUS.get(
         region,
         MOCK_NETWORK_STATUS["default"],
@@ -260,6 +278,8 @@ def get_plan_recommendation(
     Usage types: light, medium, heavy, or specify exact data/voice needs."""
 
     usage_type = usage_type.lower().strip()
+
+    logger.info("Generating plan recommendation for usage type: %s", usage_type)
 
     if usage_type == "light":
         recommended = "Lauki Lite 500MB"
@@ -308,6 +328,8 @@ def get_plan_details(plan_name: str) -> str:
 
     plan_name = plan_name.strip()
 
+    logger.info("Fetching plan details.")
+
     plan = MOCK_PLANS_DB.get(plan_name)
 
     if not plan:
@@ -318,6 +340,7 @@ def get_plan_details(plan_name: str) -> str:
                 break
 
     if not plan:
+        logger.warning("Requested plan was not found.")
         return (
             f"Plan '{plan_name}' not found. Available plans: "
             f"{', '.join(MOCK_PLANS_DB.keys())}."
@@ -341,9 +364,11 @@ def escalate_to_support(reason: str) -> str:
     ticket_id = "LAUKI-" + str(abs(hash(reason)) % 100000).zfill(5)
     timestamp = datetime.now().isoformat()
 
-    print(
-        f"[ESCALATION] ID={ticket_id} "
-        f"time={timestamp} reason={reason!r}"
+    logger.info(
+        "Support escalation created | ID=%s | time=%s | reason=%s",
+        ticket_id,
+        timestamp,
+        reason,
     )
 
     return (
@@ -402,7 +427,7 @@ ALL_TOOLS = [
 
 llm = ChatOpenRouter(
     model=settings.openrouter_model,
-    api_key=settings.openrouter_api_key,
+    api_key=settings.openrouter_api_key.get_secret_value(),
     temperature=0.0,
 )
 
@@ -411,3 +436,5 @@ lauki_agent = create_agent(
     tools=ALL_TOOLS,
     system_prompt=SYSTEM_PROMPT,
 )
+
+logger.info("Lauki LangChain agent initialized successfully.")

@@ -1,14 +1,33 @@
+
+import logging
+
 from dotenv import load_dotenv
 
 from livekit import agents
 from langchain_core.messages import ToolMessage
-from livekit.agents import Agent, AgentServer, AgentSession, TurnHandlingOptions, inference
+from livekit.agents import (
+    Agent,
+    AgentServer,
+    AgentSession,
+    TurnHandlingOptions,
+    inference,
+)
 from livekit.plugins import langchain as lk_langchain
 
 from config import settings
 from langchain_agent import lauki_agent
 
-_ = load_dotenv()
+
+load_dotenv()
+
+# Configure application logging
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+
+logger = logging.getLogger(__name__)
 
 
 def _is_tool_token(item: object) -> bool:
@@ -48,15 +67,17 @@ server = AgentServer()
 
 @server.rtc_session()
 async def entrypoint(ctx: agents.JobContext):
+    logger.info("Starting Lauki voice agent session.")
+
     session = AgentSession(
         stt=inference.STT(
-    model=settings.stt_model,
-    language=settings.stt_language,
-),
-tts=inference.TTS(
-    model=settings.tts_model,
-    voice=settings.tts_voice,
-),
+            model=settings.stt_model,
+            language=settings.stt_language,
+        ),
+        tts=inference.TTS(
+            model=settings.tts_model,
+            voice=settings.tts_voice,
+        ),
         turn_handling=TurnHandlingOptions(
             turn_detection=inference.TurnDetector(),
             endpointing={
@@ -67,10 +88,24 @@ tts=inference.TTS(
         ),
     )
 
-    await session.start(agent=LaukiAgent(), room=ctx.room)
+    try:
+        await session.start(agent=LaukiAgent(), room=ctx.room)
+        logger.info("Lauki voice agent connected successfully.")
 
-    await session.generate_reply(user_input="Greet the user as Lauki Phone's customer assistant and ask how you can help.")
+        logger.info("Generating initial greeting.")
+        await session.generate_reply(
+            user_input=(
+                "Greet the user as Lauki Phone's customer assistant "
+                "and ask how you can help."
+            )
+        )
+        logger.info("Initial greeting generated successfully.")
+
+    except Exception:
+        logger.exception("An error occurred during the voice agent session.")
+        raise
 
 
 if __name__ == "__main__":
+    logger.info("Launching Lauki voice agent server.")
     agents.cli.run_app(server)
